@@ -1,0 +1,46 @@
+name: nginx-otel
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'nginx-otel/**'
+      - '.github/workflows/nginx-otel.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build bundle image
+        run: docker build -t nginx-otel ./nginx-otel
+
+      - name: Extract bundle
+        run: |
+          id=$(docker create nginx-otel)
+          docker cp "$id:/out/nginx-1.28.3-el9-otel.tar.gz" .
+          docker rm "$id"
+          sha256sum nginx-1.28.3-el9-otel.tar.gz
+          ls -la nginx-1.28.3-el9-otel.tar.gz
+
+      - name: Publish release asset
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: assets-nginx-1.28.3-el9-otel
+          name: nginx 1.28.3-el9 + OpenTelemetry module
+          body: |
+            nginx 1.28.3 built on Rocky Linux 9 (glibc 2.34) with the OpenTelemetry
+            nginx module (OTLP/HTTP).
+
+            - Static OpenSSL 3 / PCRE2 / zlib, `--with-compat`
+            - `modules/otel_ngx_module.so` compiled against the same configured
+              source tree as the binary, rpath `$ORIGIN/../lib`
+            - Bundled shared libraries: protobuf/curl dependencies not present on a
+              minimal el9 installation
+            - Load with `load_module modules/otel_ngx_module.so;`
+          files: nginx-1.28.3-el9-otel.tar.gz
