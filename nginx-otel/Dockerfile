@@ -17,7 +17,6 @@ ARG CONTRIB_COMMIT=60042e2e5a29167b6541c39bd19ca5b365ace6c2
 RUN dnf install -y --setopt=install_weak_deps=False \
       gcc gcc-c++ make perl-interpreter perl-core tar xz git cmake \
       openssl-devel pcre2-devel zlib-devel libcurl-devel \
-      protobuf-devel protobuf-compiler \
     && dnf clean all
 
 # Static dependencies for nginx (identical flags to the plain el9 bundle).
@@ -44,6 +43,19 @@ RUN cd "/src/nginx-${NGINX_VERSION}" \
       --with-zlib="../zlib-${ZLIB_VERSION}" \
  && make -j"$(nproc)"
 
+# protobuf: Rocky 9 base repos do not ship it; build a static copy for both
+# opentelemetry-cpp and the nginx module.
+RUN mkdir -p /src && cd /src \
+ && curl -fsSLO https://github.com/protocolbuffers/protobuf/releases/download/v21.12/protobuf-cpp-3.21.12.tar.gz \
+ && tar xzf protobuf-cpp-3.21.12.tar.gz \
+ && cmake -S protobuf-3.21.12 -B protobuf-build \
+      -DCMAKE_BUILD_TYPE=Release \
+      -Dprotobuf_BUILD_TESTS=OFF -Dprotobuf_BUILD_SHARED_LIBS=OFF \
+      -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
+      -DCMAKE_INSTALL_PREFIX=/opt/protobuf \
+ && cmake --build protobuf-build -j"$(nproc)" \
+ && cmake --install protobuf-build
+
 # opentelemetry-cpp: static, PIC, OTLP/HTTP only.
 RUN git clone --depth 1 --recurse-submodules --shallow-submodules \
       --branch "${OTEL_CPP_VERSION}" \
@@ -55,6 +67,7 @@ RUN git clone --depth 1 --recurse-submodules --shallow-submodules \
       -DBUILD_TESTING=OFF -DWITH_EXAMPLES=OFF -DWITH_FUNC_TESTS=OFF \
       -DOPENTELEMETRY_INSTALL=ON -DCMAKE_CXX_STANDARD=17 \
       -DBUILD_SHARED_LIBS=OFF -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
+      -DCMAKE_PREFIX_PATH=/opt/protobuf \
  && cmake --build /src/otel-cpp/build -j"$(nproc)" \
  && cmake --install /src/otel-cpp/build --prefix /opt/otel-cpp
 
@@ -69,7 +82,7 @@ RUN git clone https://github.com/open-telemetry/opentelemetry-cpp-contrib.git /s
       -DNGINX_WITH_COMPAT=ON \
       -DNGINX_VERSION="${NGINX_VERSION}" \
       -DNGINX_SOURCE_DIR="/src/nginx-${NGINX_VERSION}" \
-      -DCMAKE_PREFIX_PATH=/opt/otel-cpp \
+      -DCMAKE_PREFIX_PATH="/opt/otel-cpp;/opt/protobuf" \
       -DCMAKE_INSTALL_PREFIX=/opt/otel-nginx \
       -DCMAKE_SHARED_LINKER_FLAGS="-Wl,-rpath,\$ORIGIN/../lib" \
  && cmake --build /src/otel-nginx -j"$(nproc)" \
