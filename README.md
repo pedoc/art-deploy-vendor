@@ -11,6 +11,7 @@ ART 独立部署包所用的第三方运行时镜像。
 | `assets-7za-26.04` | `7za-26.04-x64.zip` | 7-Zip 26.04 独立版命令行（x64），供构建脚本解压组件包 |
 | `assets-nginx-1.28.3-el9` | `nginx-1.28.3-el9.tar.gz` | nginx 1.28.3，静态链接 OpenSSL 3 / PCRE2 / zlib，供 Linux 部署包携带 |
 | `assets-nginx-1.28.3-el7` | `nginx-1.28.3-el7.tar.gz` | 同上，构建于 glibc 2.17（CentOS 7.9），适用于 el7 / el8 |
+| `assets-nginx-1.28.3-el9-otel` | `nginx-1.28.3-el9-otel.tar.gz` | nginx 1.28.3（el9）+ OpenTelemetry nginx 模块（OTLP/HTTP），standalone Linux 链路跟踪用 |
 
 ## 说明
 
@@ -145,3 +146,22 @@ OpenSSL 3 的 `Configure` 依赖该模块，CentOS 7 自带的 perl 5.16 未包�
 
 nginx 采用 BSD 2-Clause。OpenSSL 3 采用 Apache 2.0。PCRE2 采用 BSD。
 zlib 采用 zlib License。均允许随产品分发，许可文本见各上游发行包。
+
+## nginx-1.28.3-el9-otel
+
+在 `nginx-1.28.3-el9` 的构建参数上增加 `--with-compat`，并用同一份已 configure 的源码树编译
+OpenTelemetry nginx 模块；产物包含：
+
+- `sbin/nginx`、`conf/mime.types`（与普通 el9 包相同，静态 OpenSSL/PCRE2/zlib）
+- `modules/otel_ngx_module.so`（rpath `$ORIGIN/../lib`）
+- `lib/`：模块动态依赖的 protobuf/curl 等库（最小 el9 客户机可能缺失）
+
+由 `.github/workflows/nginx-otel.yml` 在 rockylinux:9 容器内构建并发布。加载方式：
+
+```nginx
+load_module modules/otel_ngx_module.so;
+```
+
+导出头通过 `OTEL_EXPORTER_OTLP_HEADERS` 环境变量提供（standalone 由 `art.sh jaeger start` 生成）。
+
+SHA256 见 release 资产列表。
